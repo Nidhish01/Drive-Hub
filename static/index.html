@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DriveHub</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a;
+    --text: #e7e9ee; --muted: #8b93a5; --accent: #4f8cff;
+    --drive: #4f8cff; --other: #f5a524; --trash: #e5484d; --free: #2a2f3a;
+    --ok: #30a46c; --warn: #f5a524; --bad: #e5484d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header .sp { flex: 1; }
+  main { padding: 20px 24px 60px; max-width: 1400px; margin: 0 auto; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); padding: 7px 14px; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ghost { background: transparent; }
+  button:disabled { opacity: .5; cursor: wait; }
+  input, select { font: inherit; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  h2 { font-size: 15px; margin: 28px 0 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .muted { color: var(--muted); }
+  .grid { display: grid; gap: 14px; }
+  .stats { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .stat .v { font-size: 26px; font-weight: 600; margin-top: 4px; }
+  .stat .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .reco { border-color: var(--ok); }
+  .accounts { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+  .acct-head { display: flex; align-items: center; gap: 10px; }
+  .acct-head img, .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--panel2); display: grid; place-items: center; font-weight: 600; flex: none; object-fit: cover; }
+  .acct-head .who { flex: 1; min-width: 0; }
+  .acct-head .who div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--free); margin: 14px 0 8px; }
+  .bar span { height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .big { font-size: 20px; font-weight: 600; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); }
+  .pill.ok { color: var(--ok); border-color: var(--ok); }
+  .pill.warn { color: var(--warn); border-color: var(--warn); }
+  .pill.bad { color: var(--bad); border-color: var(--bad); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .toolbar input[type=search] { flex: 1; min-width: 220px; }
+  .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.name { white-space: normal; word-break: break-word; }
+  td.name a { color: var(--text); text-decoration: none; }
+  td.name a:hover { color: var(--accent); }
+  td.name img { width: 16px; height: 16px; vertical-align: -3px; margin-right: 8px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+  .setup { max-width: 720px; margin: 40px auto; }
+  .setup ol li { margin-bottom: 8px; }
+  .setup code { background: var(--panel2); padding: 1px 6px; border-radius: 4px; }
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 30px; text-align: center; margin-top: 16px; }
+  .drop.over { border-color: var(--accent); }
+  #toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel2); border: 1px solid var(--line); padding: 12px 16px; border-radius: 10px; display: none; max-width: 420px; z-index: 20; }
+  .err { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>☁️ DriveHub</h1>
+  <span class="muted" id="subtitle">All your Google storage in one place</span>
+  <span class="sp"></span>
+  <button class="ghost" id="refresh" title="Refresh">⟳ Refresh</button>
+  <button class="primary" id="add">+ Add Google account</button>
+</header>
+
+<main id="app"></main>
+<div id="toast"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = b => {
+  if (b == null) return "Unlimited";
+  const u = ["B", "KB", "MB", "GB", "TB", "PB"]; let i = 0; b = Number(b);
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return (b >= 100 || i === 0 ? b.toFixed(0) : b.toFixed(1)) + " " + u[i];
+};
+const pct = (a, b) => b ? Math.min(100, (a / b) * 100) : 0;
+function toast(msg, isErr) {
+  const t = $("#toast"); t.innerHTML = isErr ? `<span class="err">${esc(msg)}</span>` : esc(msg);
+  t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 6000);
+}
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+let accounts = [];
+const state = { account: "all", view: "largest", type: "", q: "", pageToken: null };
+
+// ---------- setup ----------
+function renderSetup(dataDir) {
+  $("#add").style.display = "none";
+  $("#app").innerHTML = `
+  <div class="setup card">
+    <h2 style="margin-top:0">One-time setup (≈5 minutes)</h2>
+    <p>DriveHub talks to Google directly from your PC. Google needs you to create your own free OAuth client first:</p>
+    <ol>
+      <li>Open <b>console.cloud.google.com</b> → create a project (any name, e.g. <code>DriveHub</code>).</li>
+      <li><b>APIs &amp; Services → Library</b> → enable <b>Google Drive API</b>.</li>
+      <li><b>Google Auth Platform → Branding</b>: fill app name + your email. Audience: <b>External</b>.</li>
+      <li><b>Audience → Test users</b>: add <b>every Gmail address</b> you want to connect (max 100).</li>
+      <li><b>Data Access</b>: add scopes <code>.../auth/drive.readonly</code>, <code>userinfo.email</code>, <code>userinfo.profile</code>.</li>
+      <li><b>Clients → Create client</b> → type <b>Desktop app</b> → <b>Download JSON</b>.</li>
+      <li>Drop that JSON file below.</li>
+    </ol>
+    <div class="drop" id="drop">Drop <code>client_secret_….json</code> here, or <label style="color:var(--accent);cursor:pointer"><u>browse</u><input type="file" accept=".json" id="file" hidden></label></div>
+    <p class="muted" style="font-size:12px;margin-top:14px">Saved to <code>${esc(dataDir)}</code>. Nothing leaves your PC except calls to Google.</p>
+  </div>`;
+  const drop = $("#drop");
+  const send = async file => {
+    try { await api("/api/client-secret", { method: "POST", body: await file.text() }); toast("Saved. Now add your first account."); boot(); }
+    catch (e) { toast(e.message, true); }
+  };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && send(e.dataTransfer.files[0]); };
+  $("#file").onchange = e => e.target.files[0] && send(e.target.files[0]);
+}
+
+// ---------- dashboard ----------
+function acctCard(a) {
+  if (a.error) return `<div class="card"><div class="acct-head"><div class="avatar">!</div><div class="who"><div>${esc(a.email)}</div><div class="err" style="font-size:12px">${esc(a.error)}</div></div><button class="ghost" data-rm="${esc(a.email)}">Remove</button></div></div>`;
+  const lim = a.limit, used = pct(a.usage, lim);
+  const level = lim == null ? "ok" : used > 90 ? "bad" : used > 75 ? "warn" : "ok";
+  const seg = (v, c) => lim ? `<span style="width:${pct(v, lim)}%;background:var(--${c})"></span>` : "";
+  const driveOnly = Math.max(a.drive - a.trash, 0);
+  const avatar = a.photo ? `<img src="${esc(a.photo)}" referrerpolicy="no-referrer">` : `<div class="avatar">${esc((a.name || a.email)[0].toUpperCase())}</div>`;
+  return `<div class="card">
+    <div class="acct-head">${avatar}
+      <div class="who"><div><b>${esc(a.name)}</b></div><div class="muted" style="font-size:12px">${esc(a.email)}</div></div>
+      <span class="pill ${level}">${lim == null ? "Unlimited" : used.toFixed(0) + "% used"}</span>
+    </div>
+    <div class="bar">${seg(driveOnly, "drive")}${seg(a.trash, "trash")}${seg(a.other, "other")}</div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+      <span><span class="big">${fmt(a.free)}</span> <span class="muted">free</span></span>
+      <span class="muted">${fmt(a.usage)} of ${fmt(lim)}</span>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--drive)"></i>Drive ${fmt(driveOnly)}</span>
+      <span><i style="background:var(--trash)"></i>Trash ${fmt(a.trash)}</span>
+      <span><i style="background:var(--other)"></i>Photos + Gmail ${fmt(a.other)}</span>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button data-browse="${esc(a.email)}">Browse files</button>
+      <button class="ghost" data-open="${esc(a.email)}">Open Drive ↗</button>
+      <span class="sp" style="flex:1"></span>
+      <button class="ghost" data-rm="${esc(a.email)}" title="Disconnect">✕</button>
+    </div>
+  </div>`;
+}
+
+function renderDashboard() {
+  $("#add").style.display = "";
+  const ok = accounts.filter(a => !a.error);
+  const finite = ok.filter(a => a.limit != null);
+  const totLimit = finite.reduce((s, a) => s + a.limit, 0);
+  const totUsed = ok.reduce((s, a) => s + a.usage, 0);
+  const totFree = finite.reduce((s, a) => s + a.free, 0);
+  const totTrash = ok.reduce((s, a) => s + a.trash, 0);
+  const best = [...finite].sort((a, b) => b.free - a.free)[0];
+  const full = finite.filter(a => pct(a.usage, a.limit) > 90);
+
+  if (!accounts.length) {
+    $("#app").innerHTML = `<div class="setup card empty"><div style="font-size:40px">☁️</div><h2 style="margin:10px 0">No accounts yet</h2><p>Click <b>+ Add Google account</b>. A browser tab opens — pick the account and allow access. Repeat for each account.</p><button class="primary" onclick="addAccount()">+ Add Google account</button></div>`;
+    return;
+  }
+
+  $("#app").innerHTML = `
+    <div class="grid stats">
+      <div class="card stat"><div class="l">Accounts</div><div class="v">${accounts.length}</div></div>
+      <div class="card stat"><div class="l">Total space</div><div class="v">${fmt(totLimit)}</div></div>
+      <div class="card stat"><div class="l">Used</div><div class="v">${fmt(totUsed)}</div><div class="muted">${pct(totUsed, totLimit).toFixed(0)}% overall</div></div>
+      <div class="card stat"><div class="l">Free across all</div><div class="v" style="color:var(--ok)">${fmt(totFree)}</div></div>
+      <div class="card stat"><div class="l">Sitting in trash</div><div class="v" style="color:var(--trash)">${fmt(totTrash)}</div><div class="muted">reclaimable</div></div>
+      ${best ? `<div class="card stat reco"><div class="l">Best place to store next</div><div class="v" style="font-size:17px;word-break:break-all">${esc(best.email)}</div><div class="muted">${fmt(best.free)} free</div></div>` : ""}
+    </div>
+    ${full.length ? `<div class="card" style="margin-top:14px;border-color:var(--bad)">⚠️ Nearly full (&gt;90%): ${full.map(a => `<b>${esc(a.email)}</b> (${fmt(a.free)} left)`).join(", ")}. Empty trash or move big files to <b>${esc(best?.email || "")}</b>.</div>` : ""}
+
+    <h2>Accounts</h2>
+    <div class="grid accounts">${accounts.map(acctCard).join("")}</div>
+
+    <h2 id="files-h">Files</h2>
+    <div class="card">
+      <div class="toolbar">
+        <select id="f-acct"><option value="all">All accounts</option>${ok.map(a => `<option value="${esc(a.email)}">${esc(a.email)}</option>`).join("")}</select>
+        <span class="tabs">
+          <button data-view="largest">Largest</button><button data-view="recent">Recent</button><button data-view="trash">Trash</button>
+        </span>
+        <select id="f-type">
+          <option value="">All types</option><option value="image">Images</option><option value="video">Videos</option>
+          <option value="audio">Audio</option><option value="pdf">PDFs</option><option value="doc">Google Docs/Sheets/Slides</option><option value="archive">Archives</option>
+        </select>
+        <input type="search" id="f-q" placeholder="Search file names across accounts…">
+      </div>
+      <div id="files"><div class="empty">Loading…</div></div>
+    </div>`;
+
+  $("#f-acct").value = state.account;
+  $("#f-type").value = state.type;
+  $("#f-q").value = state.q;
+  document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === state.view));
+  loadFiles();
+}
+
+async function loadFiles(append) {
+  const box = $("#files"); if (!box) return;
+  if (!append) { state.pageToken = null; box.innerHTML = `<div class="empty">Loading…</div>`; }
+  const p = new URLSearchParams({ account: state.account, view: state.view, type: state.type, q: state.q });
+  if (append && state.pageToken) p.set("pageToken", state.pageToken);
+  try {
+    const r = await api("/api/files?" + p);
+    state.pageToken = r.nextPageToken;
+    const showAcct = state.account === "all";
+    const rows = r.files.map(f => `<tr>
+      <td class="name">${f.iconLink ? `<img src="${esc(f.iconLink)}">` : ""}<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">${esc(f.name)}</a></td>
+      ${showAcct ? `<td class="muted">${esc(f.account)}</td>` : ""}
+      <td class="muted">${esc((f.modifiedTime || "").slice(0, 10))}</td>
+      <td class="num">${f.bytes ? fmt(f.bytes) : "—"}</td></tr>`).join("");
+    const head = `<table><thead><tr><th>Name</th>${showAcct ? "<th>Account</th>" : ""}<th>Modified</th><th class="num">Size</th></tr></thead><tbody id="fbody">`;
+    if (append) $("#fbody").insertAdjacentHTML("beforeend", rows);
+    else box.innerHTML = r.files.length ? head + rows + "</tbody></table>" : `<div class="empty">No files found.</div>`;
+    $("#more")?.remove();
+    if (state.pageToken) box.insertAdjacentHTML("beforeend", `<div style="text-align:center;margin-top:12px"><button id="more">Load more</button></div>`);
+    r.errors.forEach(e => toast(e, true));
+  } catch (e) { box.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+}
+
+// ---------- actions ----------
+async function addAccount() {
+  const b = $("#add"); b.disabled = true; b.textContent = "Waiting for Google sign-in…";
+  toast("A browser tab opened. Choose the account and click Allow.");
+  try { const r = await api("/api/accounts", { method: "POST" }); toast("Connected " + r.email); await loadAccounts(); }
+  catch (e) { toast(e.message, true); }
+  finally { b.disabled = false; b.textContent = "+ Add Google account"; }
+}
+async function loadAccounts() {
+  $("#subtitle").textContent = "Loading…";
+  accounts = await api("/api/accounts");
+  $("#subtitle").textContent = `${accounts.length} account${accounts.length === 1 ? "" : "s"} connected`;
+  renderDashboard();
+}
+
+document.addEventListener("click", async e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.id === "add") return addAccount();
+  if (t.id === "refresh") return loadAccounts();
+  if (t.id === "more") return loadFiles(true);
+  if (t.dataset.view) { state.view = t.dataset.view; return renderDashboard(); }
+  if (t.dataset.browse) { state.account = t.dataset.browse; renderDashboard(); return $("#files-h").scrollIntoView({ behavior: "smooth" }); }
+  if (t.dataset.open) return window.open("https://drive.google.com/drive/u/" + encodeURIComponent(t.dataset.open) + "/my-drive", "_blank");
+  if (t.dataset.rm) {
+    if (!confirm(`Disconnect ${t.dataset.rm} from DriveHub?\n(Your Google data is not touched.)`)) return;
+    await api("/api/accounts/" + encodeURIComponent(t.dataset.rm), { method: "DELETE" });
+    if (state.account === t.dataset.rm) state.account = "all";
+    loadAccounts();
+  }
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "f-acct") { state.account = e.target.value; loadFiles(); }
+  if (e.target.id === "f-type") { state.type = e.target.value; loadFiles(); }
+});
+let qTimer;
+document.addEventListener("input", e => {
+  if (e.target.id === "f-q") { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value; loadFiles(); }, 350); }
+});
+
+async function boot() {
+  try {
+    const s = await api("/api/status");
+    if (!s.configured) return renderSetup(s.dataDir);
+    await loadAccounts();
+  } catch (e) { $("#app").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+}
+boot();
+</script>
+</body>
+</html>
