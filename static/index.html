@@ -62,6 +62,9 @@
   .setup code { background: var(--panel2); padding: 1px 6px; border-radius: 4px; }
   .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 30px; text-align: center; margin-top: 16px; }
   .drop.over { border-color: var(--accent); }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--ok); margin-right:6px; animation: pulse 2s infinite; }
+  .dot.off { background: var(--muted); animation: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
   #toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel2); border: 1px solid var(--line); padding: 12px 16px; border-radius: 10px; display: none; max-width: 420px; z-index: 20; }
   .err { color: var(--bad); }
 </style>
@@ -71,6 +74,7 @@
   <h1>☁️ DriveHub</h1>
   <span class="muted" id="subtitle">All your Google storage in one place</span>
   <span class="sp"></span>
+  <span id="live" class="muted" style="font-size:12px"></span>
   <button class="ghost" id="refresh" title="Refresh">⟳ Refresh</button>
   <button class="primary" id="add">+ Add Google account</button>
 </header>
@@ -180,7 +184,8 @@ function renderDashboard() {
     return;
   }
 
-  $("#app").innerHTML = `
+  if (!$("#summary")) buildLayout();
+  $("#summary").innerHTML = `
     <div class="grid stats">
       <div class="card stat"><div class="l">Accounts</div><div class="v">${accounts.length}</div></div>
       <div class="card stat"><div class="l">Total space</div><div class="v">${fmt(totLimit)}</div></div>
@@ -192,12 +197,24 @@ function renderDashboard() {
     ${full.length ? `<div class="card" style="margin-top:14px;border-color:var(--bad)">⚠️ Nearly full (&gt;90%): ${full.map(a => `<b>${esc(a.email)}</b> (${fmt(a.free)} left)`).join(", ")}. Empty trash or move big files to <b>${esc(best?.email || "")}</b>.</div>` : ""}
 
     <h2>Accounts</h2>
-    <div class="grid accounts">${accounts.map(acctCard).join("")}</div>
+    <div class="grid accounts">${accounts.map(acctCard).join("")}</div>`;
 
+  const sel = $("#f-acct");
+  const opts = `<option value="all">All accounts</option>` + ok.map(a => `<option value="${esc(a.email)}">${esc(a.email)}</option>`).join("");
+  if (sel.dataset.opts !== opts) {
+    sel.innerHTML = sel.dataset.opts = opts;
+    if (![...sel.options].some(o => o.value === state.account)) state.account = "all";
+    sel.value = state.account;
+  }
+}
+
+function buildLayout() {
+  $("#app").innerHTML = `
+    <div id="summary"></div>
     <h2 id="files-h">Files</h2>
     <div class="card">
       <div class="toolbar">
-        <select id="f-acct"><option value="all">All accounts</option>${ok.map(a => `<option value="${esc(a.email)}">${esc(a.email)}</option>`).join("")}</select>
+        <select id="f-acct"></select>
         <span class="tabs">
           <button data-view="largest">Largest</button><button data-view="recent">Recent</button><button data-view="trash">Trash</button>
         </span>
@@ -210,16 +227,17 @@ function renderDashboard() {
       <div id="files"><div class="empty">Loading…</div></div>
     </div>`;
 
-  $("#f-acct").value = state.account;
   $("#f-type").value = state.type;
   $("#f-q").value = state.q;
   document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === state.view));
   loadFiles();
 }
 
-async function loadFiles(append) {
+async function loadFiles(append, silent) {
   const box = $("#files"); if (!box) return;
-  if (!append) { state.pageToken = null; box.innerHTML = `<div class="empty">Loading…</div>`; }
+  if (silent && state.appended) return; // don't wipe pages the user loaded with "Load more"
+  state.appended = !!append;
+  if (!append) { state.pageToken = null; if (!silent) box.innerHTML = `<div class="empty">Loading…</div>`; }
   const p = new URLSearchParams({ account: state.account, view: state.view, type: state.type, q: state.q });
   if (append && state.pageToken) p.set("pageToken", state.pageToken);
   try {
@@ -236,21 +254,22 @@ async function loadFiles(append) {
     else box.innerHTML = r.files.length ? head + rows + "</tbody></table>" : `<div class="empty">No files found.</div>`;
     $("#more")?.remove();
     if (state.pageToken) box.insertAdjacentHTML("beforeend", `<div style="text-align:center;margin-top:12px"><button id="more">Load more</button></div>`);
-    r.errors.forEach(e => toast(e, true));
-  } catch (e) { box.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+    if (!silent) r.errors.forEach(e => toast(e, true));
+  } catch (e) { if (silent) return; box.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
 }
 
 // ---------- actions ----------
 async function addAccount() {
   const b = $("#add"); b.disabled = true; b.textContent = "Waiting for Google sign-in…";
   toast("A browser tab opened. Choose the account and click Allow.");
-  try { const r = await api("/api/accounts", { method: "POST" }); toast("Connected " + r.email); await loadAccounts(); }
+  try { const r = await api("/api/accounts", { method: "POST" }); toast("Connected " + r.email); await loadAccounts(); loadFiles(); livePoll(); }
   catch (e) { toast(e.message, true); }
   finally { b.disabled = false; b.textContent = "+ Add Google account"; }
 }
-async function loadAccounts() {
-  $("#subtitle").textContent = "Loading…";
+async function loadAccounts(silent) {
+  if (!silent) $("#subtitle").textContent = "Loading…";
   accounts = await api("/api/accounts");
+  lastUpdate = new Date(); showLive();
   $("#subtitle").textContent = `${accounts.length} account${accounts.length === 1 ? "" : "s"} connected`;
   renderDashboard();
 }
@@ -258,16 +277,20 @@ async function loadAccounts() {
 document.addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.id === "add") return addAccount();
-  if (t.id === "refresh") return loadAccounts();
+  if (t.id === "refresh") return livePoll(true);
   if (t.id === "more") return loadFiles(true);
-  if (t.dataset.view) { state.view = t.dataset.view; return renderDashboard(); }
-  if (t.dataset.browse) { state.account = t.dataset.browse; renderDashboard(); return $("#files-h").scrollIntoView({ behavior: "smooth" }); }
+  if (t.dataset.view) {
+    state.view = t.dataset.view;
+    document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === state.view));
+    return loadFiles();
+  }
+  if (t.dataset.browse) { state.account = $("#f-acct").value = t.dataset.browse; loadFiles(); return $("#files-h").scrollIntoView({ behavior: "smooth" }); }
   if (t.dataset.open) return window.open("https://drive.google.com/drive/u/" + encodeURIComponent(t.dataset.open) + "/my-drive", "_blank");
   if (t.dataset.rm) {
     if (!confirm(`Disconnect ${t.dataset.rm} from DriveHub?\n(Your Google data is not touched.)`)) return;
     await api("/api/accounts/" + encodeURIComponent(t.dataset.rm), { method: "DELETE" });
     if (state.account === t.dataset.rm) state.account = "all";
-    loadAccounts();
+    await loadAccounts(); loadFiles();
   }
 });
 document.addEventListener("change", e => {
@@ -279,11 +302,44 @@ document.addEventListener("input", e => {
   if (e.target.id === "f-q") { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value; loadFiles(); }, 350); }
 });
 
+// ---------- live sync ----------
+// Every POLL_MS: ask Drive's Changes feed what changed; refresh only then.
+// Every FULL_MS: refresh quotas anyway (Photos/Gmail usage is not in the Drive feed).
+const POLL_MS = 15000, FULL_MS = 120000;
+let lastUpdate = null, lastFull = Date.now(), polling = false, liveOk = true;
+function showLive() {
+  const el = $("#live"); if (!el || !accounts.length) return el && (el.innerHTML = "");
+  const t = lastUpdate ? lastUpdate.toLocaleTimeString() : "—";
+  el.innerHTML = `<span class="dot ${liveOk ? "" : "off"}"></span>${liveOk ? "Live" : "Offline"} · updated ${t}`;
+}
+async function livePoll(force) {
+  if (polling || !accounts.length || !$("#summary")) return;
+  if (document.hidden && !force) return;
+  polling = true;
+  try {
+    const r = await api("/api/poll");
+    liveOk = true;
+    const full = Date.now() - lastFull > FULL_MS;
+    if (r.changed.length || full || force) {
+      lastFull = Date.now();
+      await loadAccounts(true);
+      const affected = state.account === "all" || r.changed.includes(state.account);
+      if (affected || full || force) loadFiles(false, true);
+      if (r.changed.length && !force) toast("Updated: " + r.changed.join(", "));
+    } else { lastUpdate = new Date(); }
+  } catch { liveOk = false; }
+  finally { polling = false; showLive(); }
+}
+setInterval(livePoll, POLL_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) livePoll(true); });
+window.addEventListener("focus", () => livePoll(true));
+
 async function boot() {
   try {
     const s = await api("/api/status");
     if (!s.configured) return renderSetup(s.dataDir);
     await loadAccounts();
+    livePoll(); // primes change tokens
   } catch (e) { $("#app").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
 }
 boot();

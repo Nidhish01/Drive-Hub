@@ -120,6 +120,43 @@ def _files(email: str, q: str, order: str, page_size: int, page_token: str | Non
     return resp
 
 
+# Live sync: Drive push webhooks need a public HTTPS server, so poll the Changes feed instead.
+_page_tokens: dict[str, str] = {}
+_tokens_lock = threading.Lock()
+
+
+def _has_changes(email: str) -> bool:
+    """True if anything in this Drive changed since the last poll."""
+    drive = _drive(email)
+    with _tokens_lock:
+        token = _page_tokens.get(email)
+    if not token:
+        token = drive.changes().getStartPageToken().execute()["startPageToken"]
+        with _tokens_lock:
+            _page_tokens[email] = token
+        return False
+    changed = False
+    while token:
+        resp = (
+            drive.changes()
+            .list(
+                pageToken=token,
+                pageSize=1000,
+                spaces="drive",
+                includeRemoved=True,
+                fields="nextPageToken,newStartPageToken,changes(fileId)",
+            )
+            .execute()
+        )
+        changed = changed or bool(resp.get("changes"))
+        if "newStartPageToken" in resp:
+            with _tokens_lock:
+                _page_tokens[email] = resp["newStartPageToken"]
+            break
+        token = resp.get("nextPageToken")
+    return changed
+
+
 def _esc(s: str) -> str:
     return s.replace("\\", "\\\\").replace("'", "\\'")
 
@@ -153,6 +190,27 @@ def list_accounts():
     with ThreadPoolExecutor(max_workers=8) as ex:
         quotas = list(ex.map(_quota, emails))
     return jsonify(quotas)
+
+
+@app.get("/api/poll")
+def poll():
+    """Cheap check across all accounts: which ones changed since last call."""
+    emails = list(_accounts())
+
+    def run(email):
+        try:
+            return email, _has_changes(email), None
+        except Exception as e:
+            return email, False, f"{email}: {e}"
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(run, emails))
+    return jsonify(
+        {
+            "changed": [e for e, c, _ in results if c],
+            "errors": [err for _, _, err in results if err],
+        }
+    )
 
 
 @app.post("/api/accounts")
@@ -198,6 +256,8 @@ def remove_account(email):
             except Exception:
                 pass
         path.unlink(missing_ok=True)
+    with _tokens_lock:
+        _page_tokens.pop(email, None)
     return jsonify({"ok": True})
 
 
